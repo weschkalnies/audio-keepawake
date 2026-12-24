@@ -37,8 +37,8 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y libasound2-dev
       - run: rustup update stable && rustup default stable && rustup target add ${{ matrix.target }}
       - if: matrix.name != 'macos-intel'
-        run: cargo test --locked --target ${{ matrix.target }}
-      - run: cargo build --release --locked --target ${{ matrix.target }}
+        run: cargo test --features gui --locked --target ${{ matrix.target }}
+      - run: cargo build --release --features gui --locked --target ${{ matrix.target }}
       - name: Autostart ein- und ausschalten
         if: runner.os != 'Linux' && matrix.name != 'macos-intel'
         run: |
@@ -55,10 +55,10 @@ jobs:
           mkdir "$folder"
           cp README.md LICENSE "$folder"
           if [ "$RUNNER_OS" = Windows ]; then
-            cp target/${{ matrix.target }}/release/audio-keepawake.exe "$folder"
+            cp target/${{ matrix.target }}/release/audio-keepawake{,-gui}.exe "$folder"
             7z a "$folder.zip" "$folder"
           else
-            cp target/${{ matrix.target }}/release/audio-keepawake "$folder"
+            cp target/${{ matrix.target }}/release/audio-keepawake{,-gui} "$folder"
             tar czf "$folder.tar.gz" "$folder"
           fi
       - uses: actions/upload-artifact@v7

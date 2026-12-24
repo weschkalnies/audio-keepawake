@@ -4,11 +4,11 @@ use serde::Deserialize;
 
 use crate::Result;
 
-const MIN_FREQUENCY: f64 = 10.0;
-const MAX_FREQUENCY: f64 = 20_000.0;
+pub const MIN_FREQUENCY: f64 = 10.0;
+pub const MAX_FREQUENCY: f64 = 20_000.0;
 /// Bis hier arbeitet der Subwoofer, darüber zunehmend die empfindlicheren kleinen Lautsprecher.
-const BASS_LIMIT: f64 = 40.0;
-const MIN_AMPLITUDE: f64 = 0.01;
+pub const BASS_LIMIT: f64 = 40.0;
+pub const MIN_AMPLITUDE: f64 = 0.01;
 const MAX_AMPLITUDE_BASS: f64 = 5.0;
 const MAX_AMPLITUDE_ABOVE: f64 = 1.0;
 
@@ -24,8 +24,8 @@ impl Default for Settings {
     fn default() -> Self {
         Self {
             device: String::new(),
-            frequency: 15.0,
-            amplitude: 1.0,
+            frequency: 20.0,
+            amplitude: 2.0,
         }
     }
 }
@@ -42,11 +42,7 @@ impl Settings {
     }
 
     pub fn save(&self, path: &Path) -> Result<()> {
-        if let Some(folder) = path.parent() {
-            std::fs::create_dir_all(folder)?;
-        }
-        std::fs::write(path, self.to_toml())?;
-        Ok(())
+        replace_file(path, &self.to_toml())
     }
 
     fn to_toml(&self) -> String {
@@ -63,6 +59,14 @@ impl Settings {
         )
     }
 
+    pub fn max_amplitude(&self) -> f64 {
+        if self.frequency <= BASS_LIMIT {
+            MAX_AMPLITUDE_BASS
+        } else {
+            MAX_AMPLITUDE_ABOVE
+        }
+    }
+
     /// Lehnt Werte ab, die Lautsprecher unnötig belasten. Auch NaN fällt hier durch.
     pub fn check(&self) -> Result<()> {
         if !(MIN_FREQUENCY..=MAX_FREQUENCY).contains(&self.frequency) {
@@ -72,11 +76,7 @@ impl Settings {
             )
             .into());
         }
-        let max = if self.frequency <= BASS_LIMIT {
-            MAX_AMPLITUDE_BASS
-        } else {
-            MAX_AMPLITUDE_ABOVE
-        };
+        let max = self.max_amplitude();
         if !(MIN_AMPLITUDE..=max).contains(&self.amplitude) {
             return Err(format!(
                 "Pegel {} % ist nicht erlaubt, bei {} Hz sind {MIN_AMPLITUDE} bis {max} % möglich",
@@ -86,6 +86,19 @@ impl Settings {
         }
         Ok(())
     }
+}
+
+/// Ersetzt die Datei in einem Schritt, damit niemand einen halb geschriebenen Inhalt liest.
+pub(crate) fn replace_file(path: &Path, text: &str) -> Result<()> {
+    if let Some(folder) = path.parent() {
+        std::fs::create_dir_all(folder)?;
+    }
+    // Ist die Datei ein symbolischer Link, soll er erhalten bleiben.
+    let path = path.canonicalize().unwrap_or_else(|_| path.into());
+    let temporary = path.with_extension(format!("{}.tmp", std::process::id()));
+    std::fs::write(&temporary, text)?;
+    std::fs::rename(&temporary, &path)?;
+    Ok(())
 }
 
 pub fn path() -> Result<PathBuf> {

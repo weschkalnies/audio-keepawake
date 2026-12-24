@@ -1,12 +1,52 @@
 # audio-keepawake
 
-Spielt einen sehr tiefen, leisen Ton, damit Aktivlautsprecher bei leiser Musik nicht in den Standby gehen.
+Spielt einen sehr tiefen, leisen Ton, damit Aktivlautsprecher bei geringer Lautstärke nicht in den Standby gehen,
+egal ob bei Musik, Spielen, Videos oder in ruhigen Pausen.
 
 ## Warum es das gibt
 
 Ich habe ein Teufel C200 am PC und hatte jahrelang dasselbe Problem, unter Windows und unter Linux:
-Weil ich eher leise Musik höre, hält die Energiesparfunktion das Signal für Stille und schaltet das System ständig ab.
+Ich höre eher leise. Die Energiesparfunktion hält das für Stille und schaltet das System ständig ab,
+bei Musik genauso wie beim Spielen oder bei allem anderen, was gerade leise läuft.
 Eine Einstellung, um das abzuschalten, habe ich nicht gefunden. Deshalb dieses Programm.
+
+## Auch andere Lautsprecher sind betroffen
+
+Über Lautsprecher, die von selbst in den Standby gehen, klagen auch Besitzer von:
+
+- Logitech Z407 ([PC Gamer](https://www.pcgamer.com/hardware/speakers/my-speakers-automatically-go-into-standby-mode-and-its-driving-me-mad))
+- Creative T40 und T50 ([TechPowerUp](https://www.techpowerup.com/forums/threads/creative-t40-and-t50-series-auto-off-fix.301697/))
+- KRK Rokit ([kuLLe's Tech Tips](https://janeisklar.net/2018/10/03/rokit-krk-auto-standby-deactivation-with-software/))
+- Focal Alpha 50 ([KVR Audio](https://www.kvraudio.com/forum/viewtopic.php?p=6926898))
+- Razer Nommo V2 X ([Razer Insider](https://insider.razer.com/audio-10/how-to-make-sure-the-razer-nommo-v2-x-stay-on-when-they-are-wired-in-no-sleep-mode-60771))
+- und viele mehr
+
+audio-keepawake kann das verhindern, wenn der Lautsprecher auf fehlendes oder zu leises Signal reagiert.
+Mit diesen Modellen habe ich es nicht selbst getestet, Rückmeldungen sind willkommen.
+
+### Warum schalten sich Lautsprecher überhaupt ab?
+
+In der EU ist das weitgehend vorgeschrieben. Nach der
+[Verordnung (EU) 2023/826](https://eur-lex.europa.eu/eli/reg/2023/826/oj/deu), wie schon nach der älteren
+Verordnung 1275/2008, müssen Geräte wie Lautsprecher bei Nichtgebrauch in der Regel von selbst in einen
+Sparzustand wechseln, nach der aktuellen Fassung spätestens nach 20 Minuten, und das muss ab Werk eingeschaltet sein. Hersteller dürfen eine Möglichkeit zum Abschalten
+der Funktion anbieten, müssen es aber nicht.
+
+### In English
+
+audio-keepawake plays a very low, quiet tone to stop powered speakers from going into auto standby or turning off at
+low volume, whether you are listening to music, gaming or watching videos. It runs on Windows, macOS and Linux and may
+help with speakers such as the Teufel C200, Logitech Z407, Creative T40/T50, KRK Rokit, Focal Alpha 50,
+Razer Nommo V2 X and many more.
+
+## Kommandozeile und Fenster
+
+- **`audio-keepawake`** ist das eigentliche Programm für die Kommandozeile. Es spielt den Ton und reicht allein völlig aus.
+- **`audio-keepawake-gui`** ist ein optionales Fenster dazu. Es steuert nur das Kommandozeilenprogramm und
+  braucht es deshalb im selben Ordner.
+
+Beide nutzen dieselbe Konfiguration und lassen sich abwechselnd verwenden. Wer kein Fenster möchte,
+löscht `audio-keepawake-gui` einfach.
 
 ## Download
 
@@ -16,20 +56,41 @@ Fertige Programme gibt es unter [Releases](https://github.com/weschkalnies/audio
 - macOS ab 14.2: `audio-keepawake-macos-apple-silicon.tar.gz`, für Macs mit Intel-Prozessor `audio-keepawake-macos-intel.tar.gz`
 - Linux: `audio-keepawake-linux-x86_64.tar.gz`
 
-Entpacken und im Terminal starten. Die Programme sind nicht signiert, deshalb warnen Windows und macOS beim ersten Start.
+Jedes Paket enthält beide Programme. Entpacken und entweder `audio-keepawake` im Terminal oder
+`audio-keepawake-gui` per Doppelklick starten. Die Programme sind nicht signiert, deshalb warnen Windows und macOS beim ersten Start.
 Unter Windows geht es über "Weitere Informationen" und "Trotzdem ausführen" weiter,
-unter macOS über Systemeinstellungen, "Datenschutz & Sicherheit", "Dennoch öffnen".
+unter macOS über Systemeinstellungen, "Datenschutz & Sicherheit", "Dennoch öffnen". Für das Fenster müssen dort beide Programme freigegeben werden,
+dazu `audio-keepawake` einmal selbst starten.
 
-## Benutzung
+## Läuft es bei dir unter macOS?
+
+Ich kann es unter macOS nicht selbst testen. Der automatische Build läuft durch, aber ob der Ton
+wirklich ankommt und die Lautsprecher wach bleiben, weiß ich nicht. Über eine kurze Rückmeldung als
+[Issue](https://github.com/weschkalnies/audio-keepawake/issues) würde ich mich freuen, auch wenn alles klappt.
+Hilfreich sind macOS-Version, Lautsprecher und die Werte für Frequenz und Pegel.
+
+Auch Erfahrungen mit anderen Lautsprechern unter Windows und Linux sind willkommen.
+
+## Fenster (optional)
+
+`audio-keepawake-gui` zeigt, ob der Ton läuft, und schaltet ihn ein und aus. Gerät, Frequenz und Pegel lassen sich
+im laufenden Betrieb ändern und werden dabei gespeichert. "Bei Anmeldung starten" schaltet den Autostart um.
+
+Nach dem Schließen des Fensters läuft der Ton weiter, bis er dort ausgeschaltet wird. Der Regler für die Frequenz
+geht bis 40 Hz, höhere Töne lassen sich über die Kommandozeile oder die Konfigurationsdatei einstellen.
+
+Ein Symbol im Infobereich (Systray) ist geplant.
+
+## Kommandozeile
 
     audio-keepawake list                  Ausgabegeräte anzeigen
     audio-keepawake                       Standardgerät wach halten
     audio-keepawake -d C-Media            bestimmtes Gerät (Teil von Name oder ID)
-    audio-keepawake -f 20 -a 2            20 Hz bei 2 % Pegel
-    audio-keepawake save -d C-Media -f 20 -a 2    Werte dauerhaft speichern
+    audio-keepawake -f 25 -a 3            25 Hz bei 3 % Pegel
+    audio-keepawake save -d C-Media -f 25 -a 3    Werte dauerhaft speichern
     audio-keepawake config                        Dateipfad und geltende Werte anzeigen
 
-Ohne Konfiguration gelten 15 Hz bei 1 %. Beenden mit Strg+C.
+Ohne Konfiguration gelten 20 Hz bei 2 %. Beenden mit Strg+C.
 
 ## Autostart
 
@@ -39,7 +100,7 @@ Ohne Konfiguration gelten 15 Hz bei 1 %. Beenden mit Strg+C.
 
 Das Programm läuft sofort und nach jeder Anmeldung im Hintergrund, Administratorrechte sind nicht nötig.
 Die Programmdatei vorher an einen festen Ort legen. Wird sie verschoben, `autostart on` erneut ausführen.
-Nach Änderungen an der Konfiguration ebenfalls `autostart on` ausführen, das startet das Programm neu.
+Läuft das Programm schon, wird es dabei neu gestartet.
 
 - Linux: systemd-User-Dienst `audio-keepawake.service`
 - macOS: LaunchAgent in `~/Library/LaunchAgents`
@@ -53,7 +114,8 @@ Nach Änderungen an der Konfiguration ebenfalls `autostart on` ausführen, das s
 - Windows: `%APPDATA%\audio-keepawake\config.toml`
 - macOS: `~/Library/Application Support/audio-keepawake/config.toml`
 
-Optionen auf der Kommandozeile haben Vorrang. Änderungen gelten nach einem Neustart des Programms.
+Optionen auf der Kommandozeile haben beim Start Vorrang. Wird die Datei geändert, während das Programm läuft,
+gelten sofort alle Werte aus der Datei, ein Neustart ist nicht nötig.
 
 ## Grenzen
 
@@ -62,19 +124,20 @@ Optionen auf der Kommandozeile haben Vorrang. Änderungen gelten nach einem Neus
 | 10 bis 40 Hz | 5 % |
 | über 40 bis 20000 Hz | 1 % |
 
-Andere Werte lehnt das Programm ab. Die Grenzen sind vorsichtig gewählt, aber keine Garantie:
+Andere Werte lehnt das Programm ab. Für Töne über 40 Hz deshalb auch `-a 1` angeben. Die Grenzen sind vorsichtig gewählt, aber keine Garantie:
 Wie stark der Lautsprecher belastet wird, hängt auch von der Lautstärke am Verstärker ab.
 Zwischen etwa 20 und 16000 Hz kann der Ton hörbar sein, sehr hohe Töne hören Kinder und Haustiere.
 
 ## Wenn der Lautsprecher trotzdem abschaltet
 
-Zuerst `-a` in kleinen Schritten erhöhen, dann `-f` auf 20 bis 30.
+Zuerst `-a` in kleinen Schritten erhöhen, dann `-f` auf 25 bis 30.
 Ist ein Brummen zu hören oder bewegt sich die Subwoofer-Membran sichtbar, wieder zurückgehen.
 System- und Gerätelautstärke wirken auch auf den Ton, stummgeschaltet hilft er nicht.
 
 ## Bauen
 
-    cargo build --release
+    cargo build --release                   nur die Kommandozeile
+    cargo build --release --features gui    zusätzlich das Fenster
 
 Unter Linux werden die ALSA-Entwicklungsdateien benötigt (Debian/Ubuntu: `libasound2-dev`).
 

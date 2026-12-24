@@ -3,11 +3,26 @@ name = "audio-keepawake"
 version = "0.1.0"
 edition = "2024"
 license = "MIT"
+default-run = "audio-keepawake"
 
 [dependencies]
 clap = { version = "4.6.10", features = ["derive"] }
 cpal = { version = "0.18.2", features = ["pulseaudio"] }
 ctrlc = { version = "3.5.4", features = ["termination"] }
 dirs = "7.0.0"
+eframe = { version = "0.38.1", default-features = false, features = ["glow", "links", "default_fonts", "wayland", "x11", "accesskit"], optional = true }
 serde = { version = "1.0.230", features = ["derive"] }
 toml = "1.2.3"
+
+[features]
+# Zusätzliches Fenster, die Kommandozeile kommt ohne aus.
+gui = ["dep:eframe"]
+
+[[bin]]
+name = "audio-keepawake"
+path = "src/main.rs"
+
+[[bin]]
+name = "audio-keepawake-gui"
+path = "src/gui.rs"
+required-features = ["gui"]

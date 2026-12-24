@@ -1,16 +1,15 @@
 //! Autostart für den angemeldeten Benutzer, ohne Administratorrechte:
 //! systemd-User-Dienst (Linux), LaunchAgent (macOS), Run-Schlüssel der Registry (Windows).
 
-use std::path::PathBuf;
+use std::path::Path;
 use std::process::Command;
 
 use crate::Result;
 
-fn program() -> Result<String> {
-    let path: PathBuf = std::env::current_exe()?;
-    path.into_os_string()
-        .into_string()
-        .map_err(|_| "Der Programmpfad enthält ungültige Zeichen".into())
+fn text(program: &Path) -> Result<&str> {
+    program
+        .to_str()
+        .ok_or_else(|| "Der Programmpfad enthält ungültige Zeichen".into())
 }
 
 /// Führt einen Systembefehl aus und liefert seine Ausgabe, bei Misserfolg seine Fehlermeldung.
@@ -82,6 +81,8 @@ fn launch_agent(program: &str) -> String {
 
 #[cfg(target_os = "linux")]
 mod system {
+    use std::path::PathBuf;
+
     use super::*;
 
     const UNIT: &str = "audio-keepawake.service";
@@ -95,20 +96,31 @@ mod system {
         call(Command::new("systemctl").arg("--user").args(args))
     }
 
-    pub fn enable() -> Result<()> {
+    pub fn register(program: &Path) -> Result<()> {
         let file = file()?;
         std::fs::create_dir_all(file.parent().ok_or("ungültiger Pfad")?)?;
-        std::fs::write(&file, systemd_unit(&program()?))?;
+        std::fs::write(&file, systemd_unit(text(program)?))?;
         systemctl(&["daemon-reload"])?;
         systemctl(&["enable", UNIT])?;
+        Ok(())
+    }
+
+    pub fn start(_program: &Path) -> Result<()> {
         systemctl(&["restart", UNIT])?;
         Ok(())
     }
 
-    pub fn disable() -> Result<()> {
+    pub fn stop() -> Result<()> {
+        if file()?.exists() {
+            systemctl(&["stop", UNIT])?;
+        }
+        Ok(())
+    }
+
+    pub fn unregister() -> Result<()> {
         let file = file()?;
         if file.exists() {
-            systemctl(&["disable", "--now", UNIT])?;
+            systemctl(&["disable", UNIT])?;
             std::fs::remove_file(file)?;
             systemctl(&["daemon-reload"])?;
         }
@@ -122,6 +134,8 @@ mod system {
 
 #[cfg(target_os = "macos")]
 mod system {
+    use std::path::PathBuf;
+
     use super::*;
 
     fn file() -> Result<PathBuf> {
@@ -133,7 +147,7 @@ mod system {
         Ok(format!("gui/{}", call(Command::new("id").arg("-u"))?))
     }
 
-    fn unload() -> Result<()> {
+    pub fn stop() -> Result<()> {
         let target = format!("{}/{LABEL}", domain()?);
         if call(Command::new("launchctl").args(["print", &target])).is_ok() {
             call(Command::new("launchctl").args(["bootout", &target]))?;
@@ -148,22 +162,25 @@ mod system {
         Ok(())
     }
 
-    pub fn enable() -> Result<()> {
+    pub fn register(program: &Path) -> Result<()> {
         let file = file()?;
-        unload()?;
         std::fs::create_dir_all(file.parent().ok_or("ungültiger Pfad")?)?;
-        std::fs::write(&file, launch_agent(&program()?))?;
+        std::fs::write(&file, launch_agent(text(program)?))?;
+        Ok(())
+    }
+
+    pub fn start(_program: &Path) -> Result<()> {
+        stop()?;
         call(
             Command::new("launchctl")
                 .arg("bootstrap")
                 .arg(domain()?)
-                .arg(&file),
+                .arg(file()?),
         )?;
         Ok(())
     }
 
-    pub fn disable() -> Result<()> {
-        unload()?;
+    pub fn unregister() -> Result<()> {
         let file = file()?;
         if file.exists() {
             std::fs::remove_file(file)?;
@@ -183,33 +200,35 @@ mod system {
     const KEY: &str = r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run";
     const NAME: &str = "audio-keepawake";
 
-    /// Beendet andere laufende Instanzen, nicht den aktuellen Prozess.
-    fn stop_others() -> Result<()> {
-        let path = PathBuf::from(program()?);
-        let image = path.file_name().ok_or("ungültiger Pfad")?;
+    /// Beendet andere laufende Instanzen, auch ältere Versionen ohne Stoppdatei.
+    pub fn stop() -> Result<()> {
         let filter = format!("PID ne {}", std::process::id());
         // Läuft keine andere Instanz, ist das kein Fehler.
-        let _ = call(
-            Command::new("taskkill")
-                .args(["/F", "/FI", &filter, "/IM"])
-                .arg(image),
-        );
+        let _ = call(Command::new("taskkill").args([
+            "/F",
+            "/FI",
+            &filter,
+            "/IM",
+            "audio-keepawake.exe",
+        ]));
         Ok(())
     }
 
-    pub fn enable() -> Result<()> {
-        let value = format!("\"{}\" background", program()?);
+    pub fn register(program: &Path) -> Result<()> {
+        let value = format!("\"{}\" background", text(program)?);
         call(
             Command::new("reg").args(["add", KEY, "/v", NAME, "/t", "REG_SZ", "/d", &value, "/f"]),
         )?;
-        stop_others()?;
-        start_hidden()
+        Ok(())
     }
 
-    pub fn disable() -> Result<()> {
+    pub fn start(program: &Path) -> Result<()> {
+        crate::control::start(program)
+    }
+
+    pub fn unregister() -> Result<()> {
         if is_enabled()? {
             call(Command::new("reg").args(["delete", KEY, "/v", NAME, "/f"]))?;
-            stop_others()?;
         }
         Ok(())
     }
@@ -217,24 +236,34 @@ mod system {
     pub fn is_enabled() -> Result<bool> {
         Ok(call(Command::new("reg").args(["query", KEY, "/v", NAME])).is_ok())
     }
+}
 
-    pub fn start_hidden() -> Result<()> {
-        use std::os::windows::process::CommandExt;
-        use std::process::Stdio;
-        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-        Command::new(program()?)
-            .creation_flags(CREATE_NO_WINDOW)
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .spawn()?;
+/// `register` und `unregister` ändern nur den Start bei der Anmeldung, nicht das laufende Programm.
+pub use system::{is_enabled, register, unregister};
+
+/// Richtet den Start bei der Anmeldung ein und startet das Programm sofort neu.
+pub fn enable(program: &Path) -> Result<()> {
+    register(program)?;
+    stop()?;
+    system::start(program)
+}
+
+/// Entfernt den Start bei der Anmeldung und beendet das Programm.
+pub fn disable() -> Result<()> {
+    stop()?;
+    unregister()
+}
+
+fn stop() -> Result<()> {
+    // Erst freundlich mit Ausblenden, danach räumt der Systemdienst auf.
+    let stopped = crate::control::stop();
+    system::stop()?;
+    if crate::control::is_running()? {
+        stopped
+    } else {
         Ok(())
     }
 }
-
-#[cfg(windows)]
-pub use system::start_hidden;
-pub use system::{disable, enable, is_enabled};
 
 #[cfg(test)]
 mod tests {

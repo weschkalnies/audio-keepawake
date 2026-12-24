@@ -1,35 +1,88 @@
 name: Build
-on: [push, workflow_dispatch]
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
 permissions:
   contents: read
 jobs:
   build:
+    name: ${{ matrix.name }}
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
+        include:
+          # Älteres Ubuntu, damit das Programm auch auf älteren Distributionen läuft.
+          - { os: ubuntu-22.04, target: x86_64-unknown-linux-gnu, name: linux-x86_64 }
+          - { os: windows-latest, target: x86_64-pc-windows-msvc, name: windows-x86_64 }
+          - { os: macos-latest, target: aarch64-apple-darwin, name: macos-apple-silicon }
+          - { os: macos-latest, target: x86_64-apple-darwin, name: macos-intel }
     runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    env:
+      # Windows: C-Laufzeit einbinden, damit kein Visual-C++-Paket installiert sein muss.
+      RUSTFLAGS: ${{ matrix.os == 'windows-latest' && '-C target-feature=+crt-static' || '' }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
+      - name: Versions-Tag mit Cargo.toml vergleichen
+        if: github.ref_type == 'tag'
+        run: grep -qx "version = \"${GITHUB_REF_NAME#v}\"" Cargo.toml
       - if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y libasound2-dev
-      - run: rustup update stable && rustup default stable
-      - run: cargo test --locked
-      - run: cargo build --release --locked
+      - run: rustup update stable && rustup default stable && rustup target add ${{ matrix.target }}
+      - if: matrix.name != 'macos-intel'
+        run: cargo test --locked --target ${{ matrix.target }}
+      - run: cargo build --release --locked --target ${{ matrix.target }}
       - name: Autostart ein- und ausschalten
-        if: runner.os != 'Linux'
-        shell: bash
+        if: runner.os != 'Linux' && matrix.name != 'macos-intel'
         run: |
-          app=target/release/audio-keepawake
+          app=target/${{ matrix.target }}/release/audio-keepawake
           $app autostart on -f 20
           sleep 3
           $app autostart status | grep "ist an"
           if $app; then exit 1; fi
           $app autostart off
           $app autostart status | grep "ist aus"
-      - uses: actions/upload-artifact@v4
+      - name: Verpacken
+        run: |
+          folder=audio-keepawake-${{ matrix.name }}
+          mkdir "$folder"
+          cp README.md LICENSE "$folder"
+          if [ "$RUNNER_OS" = Windows ]; then
+            cp target/${{ matrix.target }}/release/audio-keepawake.exe "$folder"
+            7z a "$folder.zip" "$folder"
+          else
+            cp target/${{ matrix.target }}/release/audio-keepawake "$folder"
+            tar czf "$folder.tar.gz" "$folder"
+          fi
+      - uses: actions/upload-artifact@v7
         with:
-          name: audio-keepawake-${{ matrix.os }}
+          name: audio-keepawake-${{ matrix.name }}
           path: |
-            target/release/audio-keepawake
-            target/release/audio-keepawake.exe
+            audio-keepawake-*.zip
+            audio-keepawake-*.tar.gz
+          if-no-files-found: error
+
+  release:
+    if: github.ref_type == 'tag'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Release anlegen
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd dist
+          sha256sum audio-keepawake-* > SHA256SUMS.txt
+          gh release create "$GITHUB_REF_NAME" * --repo "$GITHUB_REPOSITORY" --verify-tag \
+            --title "audio-keepawake $GITHUB_REF_NAME" --generate-notes

@@ -8,6 +8,18 @@ Ich habe ein Teufel C200 am PC und hatte jahrelang dasselbe Problem, unter Windo
 Weil ich eher leise Musik höre, hält die Energiesparfunktion das Signal für Stille und schaltet das System ständig ab.
 Eine Einstellung, um das abzuschalten, habe ich nicht gefunden. Deshalb dieses Programm.
 
+## Download
+
+Fertige Programme gibt es unter [Releases](https://github.com/weschkalnies/audio-keepawake/releases):
+
+- Windows: `audio-keepawake-windows-x86_64.zip`
+- macOS: `audio-keepawake-macos-apple-silicon.tar.gz`, für ältere Macs mit Intel-Prozessor `audio-keepawake-macos-intel.tar.gz`
+- Linux: `audio-keepawake-linux-x86_64.tar.gz`
+
+Entpacken und im Terminal starten. Die Programme sind nicht signiert, deshalb warnen Windows und macOS beim ersten Start.
+Unter Windows geht es über "Weitere Informationen" und "Trotzdem ausführen" weiter,
+unter macOS über Systemeinstellungen, "Datenschutz & Sicherheit", "Dennoch öffnen".
+
 ## Benutzung
 
     audio-keepawake list                  Ausgabegeräte anzeigen

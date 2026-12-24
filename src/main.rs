@@ -1,11 +1,13 @@
+mod autostart;
 mod config;
 mod signal;
 
+use std::fs::{File, TryLockError};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, mpsc};
 use std::time::{Duration, Instant};
 
-use clap::{Parser, Subcommand};
+use clap::{Parser, Subcommand, ValueEnum};
 use config::Settings;
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use cpal::{
@@ -48,6 +50,19 @@ enum Command {
     Save,
     /// Pfad der Konfigurationsdatei und geltende Werte anzeigen
     Config,
+    /// Start bei der Anmeldung ein- oder ausschalten; bei "on" werden angegebene Optionen gespeichert
+    Autostart { action: Action },
+    /// Ohne Konsolenfenster im Hintergrund starten
+    #[cfg(windows)]
+    #[command(hide = true)]
+    Background,
+}
+
+#[derive(Clone, Copy, ValueEnum)]
+enum Action {
+    On,
+    Off,
+    Status,
 }
 
 impl Cli {
@@ -61,6 +76,10 @@ impl Cli {
         settings.amplitude = self.amplitude.unwrap_or(settings.amplitude);
         settings.check()?;
         Ok(settings)
+    }
+
+    fn has_options(&self) -> bool {
+        self.device.is_some() || self.frequency.is_some() || self.amplitude.is_some()
     }
 }
 
@@ -215,7 +234,23 @@ fn watch(
     }
 }
 
+/// Verhindert, dass sich die Töne mehrerer Instanzen über den erlaubten Pegel hinaus addieren.
+/// Die Sperre gilt, solange die zurückgegebene Datei offen ist.
+fn lock() -> Result<File> {
+    let path = config::path()?.with_file_name("running.lock");
+    if let Some(folder) = path.parent() {
+        std::fs::create_dir_all(folder)?;
+    }
+    let file = File::create(path)?;
+    match file.try_lock() {
+        Ok(()) => Ok(file),
+        Err(TryLockError::WouldBlock) => Err("audio-keepawake läuft bereits".into()),
+        Err(TryLockError::Error(error)) => Err(error.into()),
+    }
+}
+
 fn run(settings: &Settings) -> Result<()> {
+    let _lock = lock()?;
     let (tx, rx) = mpsc::channel();
     let stopping = Arc::new(AtomicBool::new(false));
     let quit = tx.clone();
@@ -280,12 +315,43 @@ fn show(settings: &Settings) -> Result<()> {
     Ok(())
 }
 
+fn autostart(cli: &Cli, action: Action) -> Result<()> {
+    match action {
+        Action::On => {
+            let settings = cli.settings()?;
+            if cli.has_options() {
+                save(&settings)?;
+            }
+            autostart::enable()?;
+            println!("Autostart ist an, das Programm läuft jetzt im Hintergrund.");
+            println!("Programmdatei: {}", std::env::current_exe()?.display());
+            println!("Wird sie verschoben, \"autostart on\" erneut ausführen.");
+        }
+        Action::Off => {
+            autostart::disable()?;
+            println!("Autostart ist aus.");
+        }
+        Action::Status => {
+            let state = if autostart::is_enabled()? {
+                "an"
+            } else {
+                "aus"
+            };
+            println!("Autostart ist {state}.");
+        }
+    }
+    Ok(())
+}
+
 fn main() {
     let cli = Cli::parse();
     let result = match cli.command {
         Some(Command::List) => list(),
         Some(Command::Save) => cli.settings().and_then(|s| save(&s)),
         Some(Command::Config) => cli.settings().and_then(|s| show(&s)),
+        Some(Command::Autostart { action }) => autostart(&cli, action),
+        #[cfg(windows)]
+        Some(Command::Background) => autostart::start_hidden(),
         None => cli.settings().and_then(|s| run(&s)),
     };
     if let Err(error) = result {

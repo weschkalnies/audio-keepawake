@@ -2,6 +2,14 @@
 
 Spielt einen sehr tiefen, leisen Ton, damit Aktivlautsprecher bei leiser Musik nicht in den Standby gehen.
 
+## Warum es das gibt
+
+Ich habe ein Teufel C200 am PC und hatte jahrelang dasselbe Problem, unter Windows und unter Linux:
+Weil ich eher leise Musik höre, hält die Energiesparfunktion das Signal für Stille und schaltet das System ständig ab.
+Eine Einstellung, um das abzuschalten, habe ich nicht gefunden. Deshalb dieses Programm.
+
+## Benutzung
+
     audio-keepawake list                  Ausgabegeräte anzeigen
     audio-keepawake                       Standardgerät wach halten
     audio-keepawake -d C-Media            bestimmtes Gerät (Teil von Name oder ID)
@@ -10,6 +18,20 @@ Spielt einen sehr tiefen, leisen Ton, damit Aktivlautsprecher bei leiser Musik n
     audio-keepawake config                        Dateipfad und geltende Werte anzeigen
 
 Ohne Konfiguration gelten 15 Hz bei 1 %. Beenden mit Strg+C.
+
+## Autostart
+
+    audio-keepawake autostart on -d C-Media    Werte speichern, bei jeder Anmeldung starten
+    audio-keepawake autostart status           Zustand anzeigen
+    audio-keepawake autostart off              Autostart entfernen und Programm beenden
+
+Das Programm läuft sofort und nach jeder Anmeldung im Hintergrund, Administratorrechte sind nicht nötig.
+Die Programmdatei vorher an einen festen Ort legen. Wird sie verschoben, `autostart on` erneut ausführen.
+Nach Änderungen an der Konfiguration ebenfalls `autostart on` ausführen, das startet das Programm neu.
+
+- Linux: systemd-User-Dienst `audio-keepawake.service`
+- macOS: LaunchAgent in `~/Library/LaunchAgents`
+- Windows: Registry-Eintrag unter `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`
 
 ## Konfiguration
 
@@ -43,6 +65,10 @@ System- und Gerätelautstärke wirken auch auf den Ton, stummgeschaltet hilft er
     cargo build --release
 
 Unter Linux werden die ALSA-Entwicklungsdateien benötigt (Debian/Ubuntu: `libasound2-dev`).
+
+## Unterstützen
+
+Wenn dir das Programm hilft: [Buy me a coffee](https://buymeacoffee.com/weschkalnies)
 
 ## Lizenz
 

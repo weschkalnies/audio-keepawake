@@ -16,6 +16,17 @@ jobs:
       - run: rustup update stable && rustup default stable
       - run: cargo test --locked
       - run: cargo build --release --locked
+      - name: Autostart ein- und ausschalten
+        if: runner.os != 'Linux'
+        shell: bash
+        run: |
+          app=target/release/audio-keepawake
+          $app autostart on -f 20
+          sleep 3
+          $app autostart status | grep "ist an"
+          if $app; then exit 1; fi
+          $app autostart off
+          $app autostart status | grep "ist aus"
       - uses: actions/upload-artifact@v4
         with:
           name: audio-keepawake-${{ matrix.os }}

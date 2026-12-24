@@ -13,7 +13,7 @@ Eine Einstellung, um das abzuschalten, habe ich nicht gefunden. Deshalb dieses P
 Fertige Programme gibt es unter [Releases](https://github.com/weschkalnies/audio-keepawake/releases):
 
 - Windows: `audio-keepawake-windows-x86_64.zip`
-- macOS: `audio-keepawake-macos-apple-silicon.tar.gz`, für ältere Macs mit Intel-Prozessor `audio-keepawake-macos-intel.tar.gz`
+- macOS ab 14.2: `audio-keepawake-macos-apple-silicon.tar.gz`, für Macs mit Intel-Prozessor `audio-keepawake-macos-intel.tar.gz`
 - Linux: `audio-keepawake-linux-x86_64.tar.gz`
 
 Entpacken und im Terminal starten. Die Programme sind nicht signiert, deshalb warnen Windows und macOS beim ersten Start.

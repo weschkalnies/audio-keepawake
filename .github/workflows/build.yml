@@ -26,6 +26,8 @@ jobs:
     env:
       # Windows: C-Laufzeit einbinden, damit kein Visual-C++-Paket installiert sein muss.
       RUSTFLAGS: ${{ matrix.os == 'windows-latest' && '-C target-feature=+crt-static' || '' }}
+      # Mindestversion der Audiobibliothek cpal.
+      MACOSX_DEPLOYMENT_TARGET: "14.2"
     steps:
       - uses: actions/checkout@v7
       - name: Versions-Tag mit Cargo.toml vergleichen

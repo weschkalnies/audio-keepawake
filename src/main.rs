@@ -64,7 +64,7 @@ impl Cli {
 }
 
 fn list() -> Result<()> {
-    for device in engine::devices()? {
+    for device in engine::Audio::default().devices()? {
         let mark = if device.is_default { "*" } else { " " };
         println!("{mark} {}\n    {}", device.name, device.id);
     }

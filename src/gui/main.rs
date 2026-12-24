@@ -1,6 +1,9 @@
 //! Optionales Fenster. Den Ton spielt das Kommandozeilenprogramm im selben Ordner,
-//! er läuft deshalb nach dem Schließen weiter.
+//! er kann deshalb nach dem Schließen weiterlaufen.
 #![cfg_attr(windows, windows_subsystem = "windows")]
+
+mod behavior;
+mod tray;
 
 use std::sync::mpsc;
 use std::time::Duration;
@@ -9,16 +12,17 @@ use audio_keepawake::config::{
     self, BASS_LIMIT, MAX_FREQUENCY, MIN_AMPLITUDE, MIN_FREQUENCY, Settings,
 };
 use audio_keepawake::control::{self, State};
-use audio_keepawake::engine::{self, DeviceInfo};
+use audio_keepawake::engine::{Audio, DeviceInfo};
 use audio_keepawake::{Result, autostart};
-use eframe::egui::{self, Align, Button, Color32, ComboBox, Grid, Layout, RichText, Slider};
+use behavior::{Behavior, OnClose, OnMinimize};
+use eframe::egui::{
+    self, Align, Button, Color32, ComboBox, Grid, Layout, RichText, Slider, ViewportCommand,
+};
+use tray::{Command, Tray};
 
 const POLL: Duration = Duration::from_millis(500);
 /// Geräte werden seltener abgefragt als der Zustand.
 const POLLS_PER_DEVICE_CHECK: u32 = 6;
-
-const GREEN: Color32 = Color32::from_rgb(46, 160, 67);
-const ORANGE: Color32 = Color32::from_rgb(217, 119, 6);
 
 const LINKS: [(&str, &str); 3] = [
     ("Webseite", "https://www.weschkalnies.de"),
@@ -32,6 +36,7 @@ enum Message {
     Autostart(std::result::Result<bool, String>),
     /// Eine Aktion ist fertig, mit Fehlertext bei Misserfolg.
     Done(std::result::Result<(), String>),
+    Tray(Command),
 }
 
 #[derive(Clone)]
@@ -55,13 +60,17 @@ fn text<T>(result: Result<T>) -> std::result::Result<T, String> {
 
 /// Fragt Zustand und Geräte außerhalb des Fensters ab, damit es nie hängt.
 fn poll(sender: &Sender) {
+    let mut audio = Audio::default();
     let mut round = 0;
     loop {
         if !sender.send(Message::State(text(control::state()))) {
             return;
         }
+        if control::take_show_request() {
+            sender.send(Message::Tray(Command::Show));
+        }
         if round == 0 {
-            sender.send(Message::Devices(text(engine::devices())));
+            sender.send(Message::Devices(text(audio.devices())));
         }
         round = (round + 1) % POLLS_PER_DEVICE_CHECK;
         std::thread::sleep(POLL);
@@ -83,6 +92,14 @@ struct App {
     busy: bool,
     error: Option<String>,
     show_about: bool,
+    behavior: Behavior,
+    tray: Option<Tray>,
+    visible: bool,
+    minimized: bool,
+    /// Beenden, sobald die laufende Aktion fertig und der Ton aus ist.
+    quitting: bool,
+    /// Das nächste Schließen nicht mehr abfangen.
+    leaving: bool,
 }
 
 impl App {
@@ -119,9 +136,30 @@ impl App {
             busy: false,
             error: None,
             show_about: false,
+            behavior: Behavior::default(),
+            tray: None,
+            visible: true,
+            minimized: false,
+            quitting: false,
+            leaving: false,
         };
         app.reload();
+        match Behavior::load() {
+            Ok(behavior) => app.behavior = behavior,
+            Err(error) => app.error = Some(error.to_string()),
+        }
         app
+    }
+
+    /// Ohne Infobereich bleibt das Fenster ein normales Fenster.
+    fn add_tray(&mut self) {
+        let sender = self.sender.clone();
+        match Tray::new(move |command| {
+            sender.send(Message::Tray(command));
+        }) {
+            Ok(tray) => self.tray = Some(tray),
+            Err(error) => eprintln!("Kein Symbol im Infobereich: {error}"),
+        }
     }
 
     /// Übernimmt Änderungen, die von Hand oder per Kommandozeile an der Datei gemacht wurden.
@@ -157,11 +195,17 @@ impl App {
         }
     }
 
-    fn receive(&mut self, dragging: bool) {
+    fn receive(&mut self, context: &egui::Context) {
+        let dragging = context.input(|input| input.pointer.any_down());
         while let Ok(message) = self.messages.try_recv() {
             match message {
                 Message::State(Ok(state)) => {
                     self.state = state;
+                    if let Some(tray) = &mut self.tray
+                        && let Err(error) = tray.update(&self.state)
+                    {
+                        self.error = Some(error.to_string());
+                    }
                     if !dragging {
                         self.reload();
                     }
@@ -175,7 +219,13 @@ impl App {
                 Message::Done(result) => {
                     self.busy = false;
                     self.error = result.err();
+                    if self.quitting {
+                        self.finish(context);
+                    } else if self.error.is_some() {
+                        self.show(context);
+                    }
                 }
+                Message::Tray(command) => self.obey(command, context),
                 Message::State(Err(error)) | Message::Autostart(Err(error)) => {
                     self.error = Some(error);
                 }
@@ -196,12 +246,111 @@ impl App {
         });
     }
 
+    fn switch(&mut self) {
+        if self.busy {
+            return;
+        }
+        if self.state == State::Off {
+            self.act(|| control::start(&control::sibling_program()?));
+        } else {
+            self.act(control::stop);
+        }
+    }
+
+    /// Schaltet den Ton aus und beendet danach das Fenster samt Symbol.
+    fn quit(&mut self, context: &egui::Context) {
+        if self.quitting {
+            return;
+        }
+        self.quitting = true;
+        self.hide(context);
+        if !self.busy {
+            self.act(control::stop);
+        }
+    }
+
+    /// Eine Aktion ist fertig, während beendet wird.
+    fn finish(&mut self, context: &egui::Context) {
+        if self.error.is_some() {
+            // Nicht verschwinden, solange der Ton gegen den Wunsch weiterläuft.
+            self.quitting = false;
+            self.show(context);
+        } else if control::is_running().unwrap_or(false) {
+            self.act(control::stop);
+        } else {
+            self.leave(context);
+        }
+    }
+
+    fn leave(&mut self, context: &egui::Context) {
+        self.leaving = true;
+        context.send_viewport_cmd(ViewportCommand::Close);
+    }
+
+    fn hide(&mut self, context: &egui::Context) {
+        self.visible = false;
+        if self.minimized {
+            // X11 behält ein minimiertes Fenster sonst in der Taskleiste.
+            context.send_viewport_cmd(ViewportCommand::Minimized(false));
+        }
+        context.send_viewport_cmd(ViewportCommand::Visible(false));
+    }
+
+    fn show(&mut self, context: &egui::Context) {
+        self.visible = true;
+        context.send_viewport_cmd(ViewportCommand::Visible(true));
+        context.send_viewport_cmd(ViewportCommand::Minimized(false));
+        context.send_viewport_cmd(ViewportCommand::Focus);
+    }
+
+    fn obey(&mut self, command: Command, context: &egui::Context) {
+        match command {
+            Command::Toggle if self.visible && !self.minimized => self.hide(context),
+            Command::Show | Command::Toggle => self.show(context),
+            Command::Power => self.switch(),
+            Command::Quit => self.quit(context),
+        }
+    }
+
+    fn follow_window(&mut self, context: &egui::Context) {
+        let (close, minimized) = context.input(|input| {
+            let window = input.viewport();
+            (window.close_requested(), window.minimized.unwrap_or(false))
+        });
+        if close && !self.leaving {
+            match self.behavior.on_close.effective(self.tray.is_some()) {
+                OnClose::Tray => {
+                    context.send_viewport_cmd(ViewportCommand::CancelClose);
+                    self.hide(context);
+                }
+                OnClose::Keep => {}
+                OnClose::Stop => {
+                    context.send_viewport_cmd(ViewportCommand::CancelClose);
+                    self.quit(context);
+                }
+            }
+        }
+        // Nur der Wechsel zählt, damit das Fenster nach dem Öffnen nicht gleich wieder verschwindet.
+        let just_minimized = minimized && !self.minimized;
+        self.minimized = minimized;
+        if just_minimized && self.visible {
+            match self.behavior.on_minimize.effective(self.tray.is_some()) {
+                OnMinimize::Tray => self.hide(context),
+                OnMinimize::Keep => {}
+                OnMinimize::Stop if self.state != State::Off => self.switch(),
+                OnMinimize::Stop => {}
+            }
+        }
+    }
+
     fn power(&mut self, ui: &mut egui::Ui) {
-        let (color, title, detail) = match &self.state {
-            State::Off => (Color32::GRAY, "Aus", None),
-            State::Active(text) => (GREEN, "Ton läuft", Some(text.clone())),
-            State::Waiting(text) => (ORANGE, "Kein Ton", Some(text.clone())),
+        let (title, detail) = match &self.state {
+            State::Off => ("Aus", None),
+            State::Active(text) => ("Ton läuft", Some(text.clone())),
+            State::Waiting(text) => ("Kein Ton", Some(text.clone())),
         };
+        let [red, green, blue] = tray::color(&self.state);
+        let color = Color32::from_rgb(red, green, blue);
         let off = self.state == State::Off;
         ui.horizontal(|ui| {
             let (area, _) = ui.allocate_exact_size(egui::vec2(14.0, 14.0), egui::Sense::hover());
@@ -211,11 +360,7 @@ impl App {
                 let label = if off { "Einschalten" } else { "Ausschalten" };
                 let enabled = !self.busy && !(off && self.config_error.is_some());
                 if ui.add_enabled(enabled, Button::new(label)).clicked() {
-                    if off {
-                        self.act(|| control::start(&control::sibling_program()?));
-                    } else {
-                        self.act(control::stop);
-                    }
+                    self.switch();
                 }
             });
         });
@@ -310,6 +455,47 @@ impl App {
         });
     }
 
+    fn behavior_choice(&mut self, ui: &mut egui::Ui) {
+        let before = self.behavior;
+        let tray = self.tray.is_some();
+        Grid::new("behavior").num_columns(2).show(ui, |ui| {
+            let label = ui.label("Beim Schließen");
+            let current = &mut self.behavior.on_close;
+            let combo = ComboBox::from_id_salt("close")
+                .width(300.0)
+                .selected_text(current.effective(tray).label())
+                .show_ui(ui, |ui| {
+                    for choice in OnClose::ALL {
+                        if tray || choice != OnClose::Tray {
+                            ui.selectable_value(current, choice, choice.label());
+                        }
+                    }
+                });
+            combo.response.labelled_by(label.id);
+            ui.end_row();
+
+            let label = ui.label("Beim Minimieren");
+            let current = &mut self.behavior.on_minimize;
+            let combo = ComboBox::from_id_salt("minimize")
+                .width(300.0)
+                .selected_text(current.effective(tray).label())
+                .show_ui(ui, |ui| {
+                    for choice in OnMinimize::ALL {
+                        if tray || choice != OnMinimize::Tray {
+                            ui.selectable_value(current, choice, choice.label());
+                        }
+                    }
+                });
+            combo.response.labelled_by(label.id);
+            ui.end_row();
+        });
+        if self.behavior != before
+            && let Err(error) = self.behavior.save()
+        {
+            self.error = Some(error.to_string());
+        }
+    }
+
     fn about(&mut self, context: &egui::Context) {
         if !self.show_about {
             return;
@@ -332,16 +518,21 @@ impl App {
 }
 
 impl eframe::App for App {
-    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
-        let dragging = ui.input(|input| input.pointer.any_down());
-        self.receive(dragging);
+    /// Läuft auch, während das Fenster versteckt ist.
+    fn logic(&mut self, context: &egui::Context, _frame: &mut eframe::Frame) {
+        self.follow_window(context);
+        self.receive(context);
+    }
 
+    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         egui::CentralPanel::default()
             .frame(egui::Frame::central_panel(ui.style()).inner_margin(20.0))
             .show(ui, |ui| {
                 self.power(ui);
                 ui.separator();
                 ui.add_enabled_ui(self.config_error.is_none(), |ui| self.controls(ui));
+                ui.separator();
+                self.behavior_choice(ui);
                 ui.horizontal(|ui| {
                     let mut wanted = self.autostart;
                     let checkbox = egui::Checkbox::new(&mut wanted, "Bei Anmeldung starten");
@@ -369,17 +560,52 @@ impl eframe::App for App {
     }
 }
 
+/// Wayland verrät Programmen weder das Minimieren, noch lassen sich Fenster dort verstecken.
+/// Deshalb läuft das Fenster unter Linux über X11 beziehungsweise XWayland, wenn es da ist.
+fn has_x11() -> bool {
+    cfg!(target_os = "linux") && std::env::var_os("DISPLAY").is_some_and(|name| !name.is_empty())
+}
+
 fn main() -> eframe::Result {
+    // Schlägt die Prüfung fehl, lieber ein Fenster zu viel als keines.
+    let _claim = match control::claim_window() {
+        Ok(Some(claim)) => Some(claim),
+        Ok(None) => return Ok(()),
+        Err(error) => {
+            eprintln!("{error}");
+            None
+        }
+    };
+    let icon = egui::IconData {
+        rgba: tray::picture(128, tray::color(&State::Active(String::new()))),
+        width: 128,
+        height: 128,
+    };
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_app_id("audio-keepawake")
-            .with_inner_size([460.0, 330.0])
-            .with_min_inner_size([460.0, 330.0]),
+            .with_icon(icon)
+            .with_inner_size([480.0, 430.0])
+            .with_min_inner_size([480.0, 430.0]),
+        #[cfg(target_os = "linux")]
+        event_loop_builder: has_x11().then(|| -> eframe::EventLoopBuilderHook {
+            Box::new(|builder| {
+                use winit::platform::x11::EventLoopBuilderExtX11;
+                builder.with_x11();
+            })
+        }),
         ..Default::default()
     };
     eframe::run_native(
         "audio-keepawake",
         options,
-        Box::new(|creation| Ok(Box::new(App::new(&creation.egui_ctx)))),
+        Box::new(|creation| {
+            let mut app = App::new(&creation.egui_ctx);
+            // Ohne X11 käme ein verstecktes Fenster unter Linux nicht zuverlässig zurück.
+            if has_x11() || !cfg!(target_os = "linux") {
+                app.add_tray();
+            }
+            Ok(Box::new(app))
+        }),
     )
 }

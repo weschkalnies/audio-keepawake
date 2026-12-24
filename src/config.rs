@@ -89,7 +89,7 @@ impl Settings {
 }
 
 /// Ersetzt die Datei in einem Schritt, damit niemand einen halb geschriebenen Inhalt liest.
-pub(crate) fn replace_file(path: &Path, text: &str) -> Result<()> {
+pub fn replace_file(path: &Path, text: &str) -> Result<()> {
     if let Some(folder) = path.parent() {
         std::fs::create_dir_all(folder)?;
     }

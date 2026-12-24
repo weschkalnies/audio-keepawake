@@ -13,10 +13,11 @@ dirs = "7.0.0"
 eframe = { version = "0.38.1", default-features = false, features = ["glow", "links", "default_fonts", "wayland", "x11", "accesskit"], optional = true }
 serde = { version = "1.0.230", features = ["derive"] }
 toml = "1.2.3"
+tray-icon = { version = "0.29.0", default-features = false, features = ["ksni"], optional = true }
 
 [features]
 # Zusätzliches Fenster, die Kommandozeile kommt ohne aus.
-gui = ["dep:eframe"]
+gui = ["dep:eframe", "dep:tray-icon", "dep:winit"]
 
 [[bin]]
 name = "audio-keepawake"
@@ -24,5 +25,8 @@ path = "src/main.rs"
 
 [[bin]]
 name = "audio-keepawake-gui"
-path = "src/gui.rs"
+path = "src/gui/main.rs"
 required-features = ["gui"]
+
+[target.'cfg(target_os = "linux")'.dependencies]
+winit = { version = "0.30.13", default-features = false, optional = true }

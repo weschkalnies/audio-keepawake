@@ -48,6 +48,16 @@ fn audio_host() -> Host {
     cpal::default_host()
 }
 
+fn is_fallback(host: &Host) -> bool {
+    #[cfg(target_os = "linux")]
+    return host.id() != cpal::HostId::PulseAudio;
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = host;
+        false
+    }
+}
+
 fn device_name(device: &Device) -> String {
     device
         .description()
@@ -71,8 +81,34 @@ fn find_device(host: &Host, wanted: &str) -> Result<Device> {
         .ok_or_else(|| format!("Gerät \"{wanted}\" nicht gefunden").into())
 }
 
-pub fn devices() -> Result<Vec<DeviceInfo>> {
-    let host = audio_host();
+/// Verbindung zum Audiosystem, die so lange wie möglich wiederverwendet wird.
+/// Unter Linux bleibt jede neu geöffnete bis zum Programmende bestehen, und PipeWire nimmt
+/// insgesamt nur 64 an. Danach bekämen auch andere Programme keinen Ton mehr.
+#[derive(Default)]
+pub struct Audio {
+    host: Option<Host>,
+}
+
+impl Audio {
+    fn host(&mut self) -> &Host {
+        // Antwortet die alte nicht mehr, wurde der Audiodienst neu gestartet. Auch die
+        // Ersatzschnittstelle nicht behalten, sonst käme PulseAudio nie wieder zum Zug.
+        if self
+            .host
+            .as_ref()
+            .is_some_and(|host| is_fallback(host) || host.output_devices().is_err())
+        {
+            self.host = None;
+        }
+        self.host.get_or_insert_with(audio_host)
+    }
+
+    pub fn devices(&mut self) -> Result<Vec<DeviceInfo>> {
+        list_devices(self.host())
+    }
+}
+
+fn list_devices(host: &Host) -> Result<Vec<DeviceInfo>> {
     let default = host.default_output_device().and_then(|d| d.id().ok());
     host.output_devices()?
         .map(|device| {
@@ -298,16 +334,16 @@ pub fn run(settings: Settings) -> Result<()> {
         running,
     };
 
+    let mut audio = Audio::default();
     let mut last_error = String::new();
     loop {
-        // Host jedes Mal neu öffnen, damit auch ein Neustart des Audiodienstes überstanden wird.
-        let host = audio_host();
+        let host = audio.host();
         engine.target.set(&engine.settings);
-        match start(&engine.settings, &host, &engine.target, &tx) {
+        match start(&engine.settings, host, &engine.target, &tx) {
             Ok(active) => {
                 last_error.clear();
                 engine.report_active(&active.name);
-                match engine.watch(&host, &active) {
+                match engine.watch(host, &active) {
                     End::Quit => {
                         engine.fade_out();
                         return Ok(());

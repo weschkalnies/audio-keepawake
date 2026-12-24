@@ -76,10 +76,25 @@ Auch Erfahrungen mit anderen Lautsprechern unter Windows und Linux sind willkomm
 `audio-keepawake-gui` zeigt, ob der Ton läuft, und schaltet ihn ein und aus. Gerät, Frequenz und Pegel lassen sich
 im laufenden Betrieb ändern und werden dabei gespeichert. "Bei Anmeldung starten" schaltet den Autostart um.
 
-Nach dem Schließen des Fensters läuft der Ton weiter, bis er dort ausgeschaltet wird. Der Regler für die Frequenz
+Solange das Programm läuft, zeigt ein Symbol im Infobereich (Systray) den Zustand: grün = Ton läuft,
+grau = aus, orange = eingeschaltet, aber gerade kein Ton möglich. Ein Klick darauf zeigt oder versteckt das Fenster,
+das Menü schaltet den Ton um und beendet alles.
+
+Was beim Schließen und Minimieren passiert, ist einstellbar:
+
+| | Auswahl |
+|---|---|
+| Schließen | im Infobereich weiterlaufen (Standard), beenden und Ton weiterlaufen lassen, beenden und Ton ausschalten |
+| Minimieren | Ton läuft weiter (Standard), in den Infobereich, Ton ausschalten |
+
+Nach der Anmeldung startet der Autostart nur den Ton, nicht das Fenster und sein Symbol.
+
+Der Regler für die Frequenz
 geht bis 40 Hz, höhere Töne lassen sich über die Kommandozeile oder die Konfigurationsdatei einstellen.
 
-Ein Symbol im Infobereich (Systray) ist geplant.
+Unter Linux braucht das Symbol einen Desktop mit Infobereich, KDE hat ihn von Haus aus, GNOME nur mit der Erweiterung
+"AppIndicator". Unter Wayland läuft das Fenster über XWayland. Fehlt eines davon, verhält es sich wie ein normales
+Fenster ohne Symbol.
 
 ## Kommandozeile
 
@@ -113,6 +128,8 @@ Läuft das Programm schon, wird es dabei neu gestartet.
 - Linux: `~/.config/audio-keepawake/config.toml`
 - Windows: `%APPDATA%\audio-keepawake\config.toml`
 - macOS: `~/Library/Application Support/audio-keepawake/config.toml`
+
+Das Fenster merkt sich sein Verhalten beim Schließen und Minimieren daneben in `window.toml`.
 
 Optionen auf der Kommandozeile haben beim Start Vorrang. Wird die Datei geändert, während das Programm läuft,
 gelten sofort alle Werte aus der Datei, ein Neustart ist nicht nötig.

@@ -25,8 +25,8 @@ fn file(name: &str) -> Result<PathBuf> {
     Ok(config::path()?.with_file_name(name))
 }
 
-fn open_lock() -> Result<File> {
-    let path = file("running.lock")?;
+fn open(name: &str) -> Result<File> {
+    let path = file(name)?;
     if let Some(folder) = path.parent() {
         std::fs::create_dir_all(folder)?;
     }
@@ -45,7 +45,7 @@ pub struct Running {
 
 impl Running {
     pub fn new() -> Result<Self> {
-        let lock = open_lock()?;
+        let lock = open("running.lock")?;
         // Mehrere Versuche, weil is_running die Sperre für einen Augenblick selbst hält.
         for attempt in 0.. {
             match lock.try_lock() {
@@ -91,7 +91,7 @@ pub(crate) fn stop_requested() -> bool {
 }
 
 pub fn is_running() -> Result<bool> {
-    match open_lock()?.try_lock() {
+    match open("running.lock")?.try_lock() {
         Ok(()) => Ok(false),
         Err(TryLockError::WouldBlock) => Ok(true),
         Err(TryLockError::Error(error)) => Err(error.into()),
@@ -171,6 +171,28 @@ pub fn start(program: &Path) -> Result<()> {
     } else {
         Err("audio-keepawake ließ sich nicht starten".into())
     }
+}
+
+/// Sorgt dafür, dass es nur ein Fenster und ein Symbol gibt. Solange die Datei offen ist, gehört
+/// das Fenster dem Aufrufer. Bei None ist schon eines da und wird gebeten, sich zu zeigen.
+pub fn claim_window() -> Result<Option<File>> {
+    let lock = open("window.lock")?;
+    match lock.try_lock() {
+        Ok(()) => {
+            remove("show");
+            Ok(Some(lock))
+        }
+        Err(TryLockError::WouldBlock) => {
+            std::fs::write(file("show")?, "")?;
+            Ok(None)
+        }
+        Err(TryLockError::Error(error)) => Err(error.into()),
+    }
+}
+
+/// Ob seit dem letzten Aufruf ein zweites Fenster gestartet werden sollte.
+pub fn take_show_request() -> bool {
+    file("show").is_ok_and(|path| std::fs::remove_file(path).is_ok())
 }
 
 /// Das Kommandozeilenprogramm im selben Ordner wie das aufrufende Programm.

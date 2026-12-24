@@ -13,7 +13,14 @@ fn text(program: &Path) -> Result<&str> {
 }
 
 /// Führt einen Systembefehl aus und liefert seine Ausgabe, bei Misserfolg seine Fehlermeldung.
-fn call(command: &mut Command) -> Result<String> {
+pub fn call(command: &mut Command) -> Result<String> {
+    // Aus dem Fenster heraus würde Windows sonst kurz eine Konsole zeigen.
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        command.creation_flags(CREATE_NO_WINDOW);
+    }
     let name = command.get_program().to_string_lossy().into_owned();
     let output = command.output().map_err(|e| format!("{name}: {e}"))?;
     if output.status.success() {

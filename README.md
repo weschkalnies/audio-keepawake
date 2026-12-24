@@ -74,7 +74,7 @@ Auch Erfahrungen mit anderen Lautsprechern unter Windows und Linux sind willkomm
 ## Fenster (optional)
 
 `audio-keepawake-gui` zeigt, ob der Ton läuft, und schaltet ihn ein und aus. Gerät, Frequenz und Pegel lassen sich
-im laufenden Betrieb ändern und werden dabei gespeichert. "Bei Anmeldung starten" schaltet den Autostart um.
+im laufenden Betrieb ändern und werden dabei gespeichert. "Ton bei Anmeldung starten" schaltet den Autostart um.
 
 Solange das Programm läuft, zeigt ein Symbol im Infobereich (Systray) den Zustand: grün = Ton läuft,
 grau = aus, orange = eingeschaltet, aber gerade kein Ton möglich. Ein Klick darauf zeigt oder versteckt das Fenster,
@@ -87,10 +87,14 @@ Was beim Schließen und Minimieren passiert, ist einstellbar:
 | Schließen | im Infobereich weiterlaufen (Standard), beenden und Ton weiterlaufen lassen, beenden und Ton ausschalten |
 | Minimieren | Ton läuft weiter (Standard), in den Infobereich, Ton ausschalten |
 
-Nach der Anmeldung startet der Autostart nur den Ton, nicht das Fenster und sein Symbol.
+Der Ton braucht das Fenster nicht: Mit "Ton bei Anmeldung starten" läuft nur das kleine Kommandozeilenprogramm
+mit wenigen MB Arbeitsspeicher. Wer das Symbol nach jeder Anmeldung sehen möchte, schaltet zusätzlich
+"Symbol bei Anmeldung anzeigen" ein. Unter Linux wird das Fenster dabei erst beim Öffnen geladen, danach
+belegt es rund 100 MB, bis es beendet wird. Zum Speichersparen den Haken weglassen und beim
+Schließen "Beenden, Ton läuft weiter" wählen.
 
-Der Regler für die Frequenz
-geht bis 40 Hz, höhere Töne lassen sich über die Kommandozeile oder die Konfigurationsdatei einstellen.
+Der Regler für die Frequenz geht bis 40 Hz, höhere Töne lassen sich über die Kommandozeile oder die
+Konfigurationsdatei einstellen.
 
 Unter Linux braucht das Symbol einen Desktop mit Infobereich, KDE hat ihn von Haus aus, GNOME nur mit der Erweiterung
 "AppIndicator". Unter Wayland läuft das Fenster über XWayland. Fehlt eines davon, verhält es sich wie ein normales
@@ -114,7 +118,8 @@ Ohne Konfiguration gelten 20 Hz bei 2 %. Beenden mit Strg+C.
     audio-keepawake autostart off              Autostart entfernen und Programm beenden
 
 Das Programm läuft sofort und nach jeder Anmeldung im Hintergrund, Administratorrechte sind nicht nötig.
-Die Programmdatei vorher an einen festen Ort legen. Wird sie verschoben, `autostart on` erneut ausführen.
+Die Programmdatei vorher an einen festen Ort legen. Wird sie verschoben, `autostart on` erneut ausführen
+oder die Haken im Fenster neu setzen.
 Läuft das Programm schon, wird es dabei neu gestartet.
 
 - Linux: systemd-User-Dienst `audio-keepawake.service`

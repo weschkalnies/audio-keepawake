@@ -3,10 +3,11 @@
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
 mod behavior;
+mod login;
 mod tray;
 
 use std::sync::mpsc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use audio_keepawake::config::{
     self, BASS_LIMIT, MAX_FREQUENCY, MIN_AMPLITUDE, MIN_FREQUENCY, Settings,
@@ -22,6 +23,8 @@ use tray::{Command, Tray};
 
 const POLL: Duration = Duration::from_millis(500);
 /// Geräte werden seltener abgefragt als der Zustand.
+/// Bei der Anmeldung ist der Infobereich manchmal erst nach dem Programm bereit.
+const TRAY_PATIENCE: Duration = Duration::from_secs(60);
 const POLLS_PER_DEVICE_CHECK: u32 = 6;
 
 const LINKS: [(&str, &str); 3] = [
@@ -34,6 +37,7 @@ enum Message {
     State(std::result::Result<State, String>),
     Devices(std::result::Result<Vec<DeviceInfo>, String>),
     Autostart(std::result::Result<bool, String>),
+    TrayAtLogin(std::result::Result<bool, String>),
     /// Eine Aktion ist fertig, mit Fehlertext bei Misserfolg.
     Done(std::result::Result<(), String>),
     Tray(Command),
@@ -89,11 +93,14 @@ struct App {
     devices: Vec<DeviceInfo>,
     device_error: Option<String>,
     autostart: bool,
+    tray_at_login: bool,
     busy: bool,
     error: Option<String>,
     show_about: bool,
     behavior: Behavior,
     tray: Option<Tray>,
+    /// Nach dem ersten Bild verstecken, vorher blendet eframe das Fenster von selbst ein.
+    start_hidden: bool,
     visible: bool,
     minimized: bool,
     /// Beenden, sobald die laufende Aktion fertig und der Ton aus ist.
@@ -121,6 +128,7 @@ impl App {
         let poller = sender.clone();
         std::thread::spawn(move || {
             poller.send(Message::Autostart(text(autostart::is_enabled())));
+            poller.send(Message::TrayAtLogin(text(login::is_enabled())));
             poll(&poller);
         });
         let mut app = Self {
@@ -133,11 +141,13 @@ impl App {
             devices: Vec::new(),
             device_error: None,
             autostart: false,
+            tray_at_login: false,
             busy: false,
             error: None,
             show_about: false,
             behavior: Behavior::default(),
             tray: None,
+            start_hidden: false,
             visible: true,
             minimized: false,
             quitting: false,
@@ -153,13 +163,18 @@ impl App {
 
     /// Ohne Infobereich bleibt das Fenster ein normales Fenster.
     fn add_tray(&mut self) {
-        let sender = self.sender.clone();
-        match Tray::new(move |command| {
-            sender.send(Message::Tray(command));
-        }) {
-            Ok(tray) => self.tray = Some(tray),
+        match Tray::new() {
+            Ok(tray) => self.use_tray(tray),
             Err(error) => eprintln!("Kein Symbol im Infobereich: {error}"),
         }
+    }
+
+    fn use_tray(&mut self, tray: Tray) {
+        let sender = self.sender.clone();
+        tray::on_command(move |command| {
+            sender.send(Message::Tray(command));
+        });
+        self.tray = Some(tray);
     }
 
     /// Übernimmt Änderungen, die von Hand oder per Kommandozeile an der Datei gemacht wurden.
@@ -216,6 +231,7 @@ impl App {
                 }
                 Message::Devices(Err(error)) => self.device_error = Some(error),
                 Message::Autostart(Ok(enabled)) => self.autostart = enabled,
+                Message::TrayAtLogin(Ok(enabled)) => self.tray_at_login = enabled,
                 Message::Done(result) => {
                     self.busy = false;
                     self.error = result.err();
@@ -226,7 +242,9 @@ impl App {
                     }
                 }
                 Message::Tray(command) => self.obey(command, context),
-                Message::State(Err(error)) | Message::Autostart(Err(error)) => {
+                Message::State(Err(error))
+                | Message::Autostart(Err(error))
+                | Message::TrayAtLogin(Err(error)) => {
                     self.error = Some(error);
                 }
             }
@@ -242,6 +260,7 @@ impl App {
             let result = text(action());
             sender.send(Message::State(text(control::state())));
             sender.send(Message::Autostart(text(autostart::is_enabled())));
+            sender.send(Message::TrayAtLogin(text(login::is_enabled())));
             sender.send(Message::Done(result));
         });
     }
@@ -522,6 +541,9 @@ impl eframe::App for App {
     fn logic(&mut self, context: &egui::Context, _frame: &mut eframe::Frame) {
         self.follow_window(context);
         self.receive(context);
+        if std::mem::take(&mut self.start_hidden) {
+            self.hide(context);
+        }
     }
 
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
@@ -533,17 +555,25 @@ impl eframe::App for App {
                 ui.add_enabled_ui(self.config_error.is_none(), |ui| self.controls(ui));
                 ui.separator();
                 self.behavior_choice(ui);
+                let mut wanted = self.autostart;
+                let checkbox = egui::Checkbox::new(&mut wanted, "Ton bei Anmeldung starten");
+                if ui.add_enabled(!self.busy, checkbox).changed() {
+                    self.act(move || {
+                        if wanted {
+                            autostart::register(&control::sibling_program()?)
+                        } else {
+                            autostart::unregister()
+                        }
+                    });
+                }
                 ui.horizontal(|ui| {
-                    let mut wanted = self.autostart;
-                    let checkbox = egui::Checkbox::new(&mut wanted, "Bei Anmeldung starten");
-                    if ui.add_enabled(!self.busy, checkbox).changed() {
-                        self.act(move || {
-                            if wanted {
-                                autostart::register(&control::sibling_program()?)
-                            } else {
-                                autostart::unregister()
-                            }
-                        });
+                    let mut wanted = self.tray_at_login;
+                    let checkbox =
+                        egui::Checkbox::new(&mut wanted, "Symbol bei Anmeldung anzeigen");
+                    if (self.tray.is_some() || self.tray_at_login)
+                        && ui.add_enabled(!self.busy, checkbox).changed()
+                    {
+                        self.act(move || login::set(wanted));
                     }
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                         if ui.button("Über").clicked() {
@@ -566,15 +596,72 @@ fn has_x11() -> bool {
     cfg!(target_os = "linux") && std::env::var_os("DISPLAY").is_some_and(|name| !name.is_empty())
 }
 
+/// Nur das Symbol, das Fenster lädt erst beim Öffnen und kostet bis dahin keinen Speicher.
+/// Braucht einen Infobereich, der ohne Ereignisschleife auskommt, das ist nur unter Linux so.
+/// Liefert das Symbol und einen möglichen Fehler fürs Fenster, oder None zum Beenden.
+fn wait_in_tray() -> Option<(Tray, Option<String>)> {
+    let deadline = Instant::now() + TRAY_PATIENCE;
+    let mut tray = loop {
+        match Tray::new() {
+            Ok(tray) => break tray,
+            // Ohne Symbol wäre das unsichtbare Programm nicht erreichbar.
+            Err(error) if Instant::now() > deadline => {
+                eprintln!("Kein Symbol im Infobereich: {error}");
+                return None;
+            }
+            Err(_) => std::thread::sleep(Duration::from_secs(2)),
+        }
+    };
+    let (sender, commands) = mpsc::channel();
+    tray::on_command(move |command| {
+        let _ = sender.send(command);
+    });
+    loop {
+        let result = match commands.recv_timeout(POLL) {
+            Ok(Command::Show | Command::Toggle) => return Some((tray, None)),
+            Ok(Command::Power) => toggle_power(),
+            Ok(Command::Quit) => match control::stop() {
+                Ok(()) => return None,
+                Err(error) => Err(error),
+            },
+            Err(_) if control::take_show_request() => return Some((tray, None)),
+            Err(_) => Ok(()),
+        };
+        let updated = result
+            .and_then(|()| control::state())
+            .and_then(|state| tray.update(&state));
+        if let Err(error) = updated {
+            return Some((tray, Some(error.to_string())));
+        }
+    }
+}
+
+fn toggle_power() -> Result<()> {
+    if control::is_running()? {
+        control::stop()
+    } else {
+        control::start(&control::sibling_program()?)
+    }
+}
+
 fn main() -> eframe::Result {
+    let tray_only = std::env::args().any(|argument| argument == login::TRAY_ONLY);
     // Schlägt die Prüfung fehl, lieber ein Fenster zu viel als keines.
-    let _claim = match control::claim_window() {
+    let _claim = match control::claim_window(!tray_only) {
         Ok(Some(claim)) => Some(claim),
         Ok(None) => return Ok(()),
         Err(error) => {
             eprintln!("{error}");
             None
         }
+    };
+    let (tray, error) = if tray_only && cfg!(target_os = "linux") {
+        match wait_in_tray() {
+            Some((tray, error)) => (Some(tray), error),
+            None => return Ok(()),
+        }
+    } else {
+        (None, None)
     };
     let icon = egui::IconData {
         rgba: tray::picture(128, tray::color(&State::Active(String::new()))),
@@ -585,8 +672,8 @@ fn main() -> eframe::Result {
         viewport: egui::ViewportBuilder::default()
             .with_app_id("audio-keepawake")
             .with_icon(icon)
-            .with_inner_size([480.0, 430.0])
-            .with_min_inner_size([480.0, 430.0]),
+            .with_inner_size([480.0, 460.0])
+            .with_min_inner_size([480.0, 460.0]),
         #[cfg(target_os = "linux")]
         event_loop_builder: has_x11().then(|| -> eframe::EventLoopBuilderHook {
             Box::new(|builder| {
@@ -602,9 +689,13 @@ fn main() -> eframe::Result {
         Box::new(|creation| {
             let mut app = App::new(&creation.egui_ctx);
             // Ohne X11 käme ein verstecktes Fenster unter Linux nicht zuverlässig zurück.
-            if has_x11() || !cfg!(target_os = "linux") {
+            if let Some(tray) = tray {
+                app.use_tray(tray);
+            } else if has_x11() || !cfg!(target_os = "linux") {
                 app.add_tray();
             }
+            app.error = error.or(app.error);
+            app.start_hidden = tray_only && !cfg!(target_os = "linux") && app.tray.is_some();
             Ok(Box::new(app))
         }),
     )

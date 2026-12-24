@@ -1,6 +1,6 @@
 //! Symbol im Infobereich. Es meldet nur Wünsche und zeigt den Zustand, die Arbeit macht das Fenster.
 
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use audio_keepawake::Result;
 use audio_keepawake::control::State;
@@ -8,6 +8,37 @@ use tray_icon::menu::{Menu, MenuEvent, MenuItem, PredefinedMenuItem};
 use tray_icon::{Icon, MouseButton, MouseButtonState, TrayIcon, TrayIconBuilder, TrayIconEvent};
 
 const ICON_SIZE: u32 = 64;
+
+type Receiver = Box<dyn Fn(Command) + Send>;
+
+/// Wer die Befehle gerade bekommt. Die Tray-Bibliothek lässt sich nur einmal darauf einrichten.
+static RECEIVER: Mutex<Option<Receiver>> = Mutex::new(None);
+
+pub fn on_command(receiver: impl Fn(Command) + Send + 'static) {
+    *RECEIVER.lock().unwrap_or_else(|e| e.into_inner()) = Some(Box::new(receiver));
+}
+
+fn send(command: Command) {
+    if let Some(receiver) = &*RECEIVER.lock().unwrap_or_else(|e| e.into_inner()) {
+        receiver(command);
+    }
+}
+
+/// Die Tray-Bibliothek meldet unter Linux auch ohne Infobereich Erfolg.
+#[cfg(target_os = "linux")]
+fn check_available() -> Result<()> {
+    let watcher = zbus::blocking::Proxy::new(
+        &zbus::blocking::Connection::session()?,
+        "org.kde.StatusNotifierWatcher",
+        "/StatusNotifierWatcher",
+        "org.kde.StatusNotifierWatcher",
+    )?;
+    if watcher.get_property("IsStatusNotifierHostRegistered")? {
+        Ok(())
+    } else {
+        Err("Der Infobereich ist nicht bereit".into())
+    }
+}
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Command {
@@ -38,15 +69,16 @@ pub struct Tray {
 
 impl Tray {
     /// Schlägt fehl, wenn der Desktop keinen Infobereich hat.
-    pub fn new(send: impl Fn(Command) + Clone + Send + Sync + 'static) -> Result<Self> {
-        let from_menu = send.clone();
-        MenuEvent::set_event_handler(Some(Arc::new(move |event: MenuEvent| {
+    pub fn new() -> Result<Self> {
+        #[cfg(target_os = "linux")]
+        check_available()?;
+        MenuEvent::set_event_handler(Some(Arc::new(|event: MenuEvent| {
             let command = Command::MENU.into_iter().find(|c| event.id == c.id());
             if let Some(command) = command {
-                from_menu(command);
+                send(command);
             }
         })));
-        TrayIconEvent::set_event_handler(Some(move |event| {
+        TrayIconEvent::set_event_handler(Some(|event| {
             if let TrayIconEvent::Click {
                 button: MouseButton::Left,
                 button_state: MouseButtonState::Up,

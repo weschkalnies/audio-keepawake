@@ -174,8 +174,8 @@ pub fn start(program: &Path) -> Result<()> {
 }
 
 /// Sorgt dafür, dass es nur ein Fenster und ein Symbol gibt. Solange die Datei offen ist, gehört
-/// das Fenster dem Aufrufer. Bei None ist schon eines da und wird gebeten, sich zu zeigen.
-pub fn claim_window() -> Result<Option<File>> {
+/// das Fenster dem Aufrufer. Bei None ist schon eines da, mit `show` wird es gebeten, sich zu zeigen.
+pub fn claim_window(show: bool) -> Result<Option<File>> {
     let lock = open("window.lock")?;
     match lock.try_lock() {
         Ok(()) => {
@@ -183,7 +183,9 @@ pub fn claim_window() -> Result<Option<File>> {
             Ok(Some(lock))
         }
         Err(TryLockError::WouldBlock) => {
-            std::fs::write(file("show")?, "")?;
+            if show {
+                std::fs::write(file("show")?, "")?;
+            }
             Ok(None)
         }
         Err(TryLockError::Error(error)) => Err(error.into()),

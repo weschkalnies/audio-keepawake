@@ -246,8 +246,10 @@ struct Engine {
 impl Engine {
     fn report_active(&self, name: &str) {
         let text = format!(
-            "{name}, {} Hz, {} %",
-            self.settings.frequency, self.settings.amplitude
+            "{name}, {} Hz, {} %, {}",
+            self.settings.frequency,
+            self.settings.amplitude,
+            self.settings.rhythm()
         );
         println!("Aktiv: {text}");
         self.running.report(&State::Active(text));

@@ -26,6 +26,8 @@ const POLL: Duration = Duration::from_millis(500);
 /// Bei der Anmeldung ist der Infobereich manchmal erst nach dem Programm bereit.
 const TRAY_PATIENCE: Duration = Duration::from_secs(60);
 const POLLS_PER_DEVICE_CHECK: u32 = 6;
+/// Über 20 Minuten schalten viele Lautsprecher schon ab, mehr geht nur über die Datei.
+const SLIDER_INTERVAL: u32 = 15;
 
 const LINKS: [(&str, &str); 3] = [
     ("Webseite", "https://www.weschkalnies.de"),
@@ -365,7 +367,7 @@ impl App {
     fn power(&mut self, ui: &mut egui::Ui) {
         let (title, detail) = match &self.state {
             State::Off => ("Aus", None),
-            State::Active(text) => ("Ton läuft", Some(text.clone())),
+            State::Active(text) => ("Eingeschaltet", Some(text.clone())),
             State::Waiting(text) => ("Kein Ton", Some(text.clone())),
         };
         let [red, green, blue] = tray::color(&self.state);
@@ -375,6 +377,12 @@ impl App {
             let (area, _) = ui.allocate_exact_size(egui::vec2(14.0, 14.0), egui::Sense::hover());
             ui.painter().circle_filled(area.center(), 6.0, color);
             ui.heading(title);
+            // Vorläufig: Laufzeit zum Testen des Standbys.
+            if !off && let Some(uptime) = control::uptime() {
+                let seconds = uptime.as_secs();
+                let (hours, minutes) = (seconds / 3600, seconds / 60 % 60);
+                ui.label(format!("seit {hours} h {minutes} m {} s", seconds % 60));
+            }
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 let label = if off { "Einschalten" } else { "Ausschalten" };
                 let enabled = !self.busy && !(off && self.config_error.is_some());
@@ -466,8 +474,25 @@ impl App {
             let amplitude = amplitude.labelled_by(label.id);
             ui.end_row();
 
+            let label = ui.label("Abstand");
+            let interval = ui.add(
+                Slider::new(&mut self.settings.interval, 0..=SLIDER_INTERVAL)
+                    .clamping(egui::SliderClamping::Edits)
+                    .update_while_editing(false)
+                    .custom_formatter(|minutes, _| match minutes as u32 {
+                        0 => "Dauerton".into(),
+                        minutes => format!("{minutes} min"),
+                    })
+                    .custom_parser(|text| match text.trim() {
+                        "Dauerton" => Some(0.0),
+                        text => text.trim_end_matches("min").trim().parse().ok(),
+                    }),
+            );
+            let interval = interval.labelled_by(label.id);
+            ui.end_row();
+
             // Erst beim Loslassen speichern, sonst würde der Ton ständig neu eingeblendet.
-            let dragging = frequency.dragged() || amplitude.dragged();
+            let dragging = frequency.dragged() || amplitude.dragged() || interval.dragged();
             if !dragging && self.settings != self.saved {
                 self.save();
             }
@@ -672,8 +697,8 @@ fn main() -> eframe::Result {
         viewport: egui::ViewportBuilder::default()
             .with_app_id("audio-keepawake")
             .with_icon(icon)
-            .with_inner_size([480.0, 460.0])
-            .with_min_inner_size([480.0, 460.0]),
+            .with_inner_size([480.0, 500.0])
+            .with_min_inner_size([480.0, 500.0]),
         #[cfg(target_os = "linux")]
         event_loop_builder: has_x11().then(|| -> eframe::EventLoopBuilderHook {
             Box::new(|builder| {

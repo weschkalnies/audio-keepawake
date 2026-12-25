@@ -5,7 +5,7 @@
 use std::fs::{File, OpenOptions, TryLockError};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 
 use crate::{Result, config};
 
@@ -55,6 +55,8 @@ impl Running {
                 Err(TryLockError::Error(error)) => return Err(error.into()),
             }
         }
+        // Vorläufig: Startzeit für die Laufzeitanzeige im Fenster.
+        let _ = lock.set_modified(SystemTime::now());
         remove("stop");
         remove("status");
         Ok(Self { _lock: lock })
@@ -96,6 +98,17 @@ pub fn is_running() -> Result<bool> {
         Err(TryLockError::WouldBlock) => Ok(true),
         Err(TryLockError::Error(error)) => Err(error.into()),
     }
+}
+
+/// Vorläufig: wie lange das Programm schon läuft, nur gültig, solange es läuft.
+pub fn uptime() -> Option<Duration> {
+    let started = file("running.lock")
+        .ok()?
+        .metadata()
+        .ok()?
+        .modified()
+        .ok()?;
+    started.elapsed().ok()
 }
 
 pub fn state() -> Result<State> {

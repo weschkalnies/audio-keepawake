@@ -1,6 +1,6 @@
 # audio-keepawake
 
-Spielt einen sehr tiefen, leisen Ton, damit Aktivlautsprecher bei geringer Lautstärke nicht in den Standby gehen,
+Spielt alle paar Minuten ein kurzes, sehr tiefes Signal oder einen leisen Dauerton, damit Aktivlautsprecher bei geringer Lautstärke nicht in den Standby gehen,
 egal ob bei Musik, Spielen, Videos oder in ruhigen Pausen.
 
 ## Warum es das gibt
@@ -9,6 +9,20 @@ Ich habe ein Teufel C200 am PC und hatte jahrelang dasselbe Problem, unter Windo
 Ich höre eher leise. Die Energiesparfunktion hält das für Stille und schaltet das System ständig ab,
 bei Musik genauso wie beim Spielen oder bei allem anderen, was gerade leise läuft.
 Eine Einstellung, um das abzuschalten, habe ich nicht gefunden. Deshalb dieses Programm.
+
+### Diese Einstellung funktioniert bei mir
+
+Nach vielen, vielen Tests bleibt mein Teufel C200 (per USB angeschlossen, Windows 11) damit wach:
+
+| Einstellung | Wert |
+|---|---|
+| Frequenz | 40 Hz |
+| Pegel | 25 % |
+| Abstand | alle 5 Minuten ein Signal von 5 Sekunden |
+| Windows-Lautstärke | 100 % |
+
+Das Signal höre ich dabei nicht. Frequenz, Pegel und Abstand sind deshalb der Standard, einzustellen ist nur die
+Windows-Lautstärke. Ein leiser Dauerton hat bei mir nicht gereicht, weder mit 20 bis 40 Hz bei 2 bis 5 % noch mit 200 Hz bei 1 %.
 
 ## Auch andere Lautsprecher sind betroffen
 
@@ -34,7 +48,7 @@ der Funktion anbieten, müssen es aber nicht.
 
 ### In English
 
-audio-keepawake plays a very low, quiet tone to stop powered speakers from going into auto standby or turning off at
+audio-keepawake plays a short, very low-pitched signal every few minutes (or a quiet continuous tone) to stop powered speakers from going into auto standby or turning off at
 low volume, whether you are listening to music, gaming or watching videos. It runs on Windows, macOS and Linux and may
 help with speakers such as the Teufel C200, Logitech Z407, Creative T40/T50, KRK Rokit, Focal Alpha 50,
 Razer Nommo V2 X and many more.
@@ -67,16 +81,16 @@ dazu `audio-keepawake` einmal selbst starten.
 Ich kann es unter macOS nicht selbst testen. Der automatische Build läuft durch, aber ob der Ton
 wirklich ankommt und die Lautsprecher wach bleiben, weiß ich nicht. Über eine kurze Rückmeldung als
 [Issue](https://github.com/weschkalnies/audio-keepawake/issues) würde ich mich freuen, auch wenn alles klappt.
-Hilfreich sind macOS-Version, Lautsprecher und die Werte für Frequenz und Pegel.
+Hilfreich sind macOS-Version, Lautsprecher und die Werte für Frequenz, Pegel und Abstand.
 
 Auch Erfahrungen mit anderen Lautsprechern unter Windows und Linux sind willkommen.
 
 ## Fenster (optional)
 
-`audio-keepawake-gui` zeigt, ob der Ton läuft, und schaltet ihn ein und aus. Gerät, Frequenz und Pegel lassen sich
+`audio-keepawake-gui` zeigt, ob der Ton läuft, und schaltet ihn ein und aus. Gerät, Frequenz, Pegel und Abstand lassen sich
 im laufenden Betrieb ändern und werden dabei gespeichert. "Ton bei Anmeldung starten" schaltet den Autostart um.
 
-Solange das Programm läuft, zeigt ein Symbol im Infobereich (Systray) den Zustand: grün = Ton läuft,
+Solange das Programm läuft, zeigt ein Symbol im Infobereich (Systray) den Zustand: grün = eingeschaltet,
 grau = aus, orange = eingeschaltet, aber gerade kein Ton möglich. Ein Klick darauf zeigt oder versteckt das Fenster,
 das Menü schaltet den Ton um und beendet alles.
 
@@ -105,11 +119,12 @@ Fenster ohne Symbol.
     audio-keepawake list                  Ausgabegeräte anzeigen
     audio-keepawake                       Standardgerät wach halten
     audio-keepawake -d C-Media            bestimmtes Gerät (Teil von Name oder ID)
-    audio-keepawake -f 25 -a 3            25 Hz bei 3 % Pegel
-    audio-keepawake save -d C-Media -f 25 -a 3    Werte dauerhaft speichern
+    audio-keepawake -f 30 -a 20 -i 10     alle 10 Minuten ein Signal mit 30 Hz bei 20 % Pegel
+    audio-keepawake -f 25 -a 3 -i 0       Dauerton mit 25 Hz bei 3 % Pegel
+    audio-keepawake save -d C-Media -i 10         Werte dauerhaft speichern
     audio-keepawake config                        Dateipfad und geltende Werte anzeigen
 
-Ohne Konfiguration gelten 20 Hz bei 2 %. Beenden mit Strg+C.
+Ohne Konfiguration kommt alle 5 Minuten für 5 Sekunden ein Signal mit 40 Hz bei 25 %, das erste sofort. Beenden mit Strg+C.
 
 ## Autostart
 
@@ -141,10 +156,12 @@ gelten sofort alle Werte aus der Datei, ein Neustart ist nicht nötig.
 
 ## Grenzen
 
-| Frequenz | Höchster Pegel |
-|---|---|
-| 10 bis 40 Hz | 5 % |
-| über 40 bis 20000 Hz | 1 % |
+| Frequenz | Kurze Signale | Dauerton |
+|---|---|---|
+| 10 bis 40 Hz | 30 % | 5 % |
+| über 40 bis 20000 Hz | 1 % | 1 % |
+
+Der Abstand geht von 1 bis 60 Minuten, im Fenster bis 15. 0 bedeutet Dauerton.
 
 Andere Werte lehnt das Programm ab. Für Töne über 40 Hz deshalb auch `-a 1` angeben. Die Grenzen sind vorsichtig gewählt, aber keine Garantie:
 Wie stark der Lautsprecher belastet wird, hängt auch von der Lautstärke am Verstärker ab.
@@ -152,7 +169,8 @@ Zwischen etwa 20 und 16000 Hz kann der Ton hörbar sein, sehr hohe Töne hören 
 
 ## Wenn der Lautsprecher trotzdem abschaltet
 
-Zuerst `-a` in kleinen Schritten erhöhen, dann `-f` auf 25 bis 30.
+Zuerst den Abstand mit `-i` verkleinern, er muss kürzer sein als die Zeit bis zum Standby.
+Dann `-a` in kleinen Schritten erhöhen. Ein leiser Dauerton reicht manchen Lautsprechern nicht.
 Ist ein Brummen zu hören oder bewegt sich die Subwoofer-Membran sichtbar, wieder zurückgehen.
 System- und Gerätelautstärke wirken auch auf den Ton, stummgeschaltet hilft er nicht.
 

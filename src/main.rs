@@ -2,7 +2,7 @@ use audio_keepawake::config::{self, Settings};
 use audio_keepawake::{Result, autostart, engine};
 use clap::{Parser, Subcommand, ValueEnum};
 
-/// Hält Aktivlautsprecher mit einem unhörbar tiefen Ton wach.
+/// Hält Aktivlautsprecher mit kurzen, sehr tiefen Signalen oder einem leisen Dauerton wach.
 #[derive(Parser)]
 #[command(version)]
 struct Cli {
@@ -17,9 +17,13 @@ struct Cli {
     #[arg(short, long, global = true)]
     frequency: Option<f64>,
 
-    /// Pegel in Prozent, höchstens 5 bis 40 Hz, darüber höchstens 1
+    /// Pegel in Prozent, bis 40 Hz höchstens 30, als Dauerton 5, über 40 Hz höchstens 1
     #[arg(short, long, global = true)]
     amplitude: Option<f64>,
+
+    /// Alle so viele Minuten ein kurzes Signal, höchstens 60, 0 = Dauerton
+    #[arg(short, long, global = true)]
+    interval: Option<u32>,
 }
 
 #[derive(Subcommand)]
@@ -54,12 +58,16 @@ impl Cli {
         }
         settings.frequency = self.frequency.unwrap_or(settings.frequency);
         settings.amplitude = self.amplitude.unwrap_or(settings.amplitude);
+        settings.interval = self.interval.unwrap_or(settings.interval);
         settings.check()?;
         Ok(settings)
     }
 
     fn has_options(&self) -> bool {
-        self.device.is_some() || self.frequency.is_some() || self.amplitude.is_some()
+        self.device.is_some()
+            || self.frequency.is_some()
+            || self.amplitude.is_some()
+            || self.interval.is_some()
     }
 }
 
@@ -93,6 +101,7 @@ fn show(settings: &Settings) -> Result<()> {
     println!("Gerät:    {device}");
     println!("Frequenz: {} Hz", settings.frequency);
     println!("Pegel:    {} %", settings.amplitude);
+    println!("Abstand:  {}", settings.rhythm());
     Ok(())
 }
 

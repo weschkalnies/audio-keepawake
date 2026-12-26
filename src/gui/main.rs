@@ -3,6 +3,7 @@
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
 mod behavior;
+mod icon;
 mod login;
 mod tray;
 
@@ -689,7 +690,7 @@ fn main() -> eframe::Result {
         (None, None)
     };
     let icon = egui::IconData {
-        rgba: tray::picture(128, tray::color(&State::Active(String::new()))),
+        rgba: icon::picture(128, icon::GREEN),
         width: 128,
         height: 128,
     };

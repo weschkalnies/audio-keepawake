@@ -7,6 +7,8 @@ use audio_keepawake::control::State;
 use tray_icon::menu::{Menu, MenuEvent, MenuItem, PredefinedMenuItem};
 use tray_icon::{Icon, MouseButton, MouseButtonState, TrayIcon, TrayIconBuilder, TrayIconEvent};
 
+use crate::icon::{GREEN, picture};
+
 const ICON_SIZE: u32 = 64;
 
 type Receiver = Box<dyn Fn(Command) + Send>;
@@ -149,42 +151,7 @@ fn icon(state: &State) -> Result<Icon> {
 pub fn color(state: &State) -> [u8; 3] {
     match state {
         State::Off => [128, 128, 128],
-        State::Active(_) => [46, 160, 67],
+        State::Active(_) => GREEN,
         State::Waiting(_) => [217, 119, 6],
     }
-}
-
-/// Weiße Welle auf farbigem Kreis als RGBA.
-pub fn picture(size: u32, color: [u8; 3]) -> Vec<u8> {
-    const SAMPLES: u32 = 4;
-    let inside = |x: f32, y: f32| x.hypot(y) <= 0.96;
-    let wave = |x: f32, y: f32| {
-        let slope = 0.38 * 4.5 * (x * 4.5).cos();
-        // Senkrechter Abstand durch die Steigung geteilt ergibt eine gleichmäßig dicke Linie.
-        x.abs() <= 0.68 && (y + 0.38 * (x * 4.5).sin()).abs() / slope.hypot(1.0) <= 0.1
-    };
-    let mut pixels = Vec::with_capacity((size * size * 4) as usize);
-    for row in 0..size {
-        for column in 0..size {
-            let (mut covered, mut white) = (0, 0);
-            for sample in 0..SAMPLES * SAMPLES {
-                let at = |pixel: u32, part: u32| {
-                    let position = pixel as f32 + (part as f32 + 0.5) / SAMPLES as f32;
-                    position / size as f32 * 2.0 - 1.0
-                };
-                let (x, y) = (at(column, sample % SAMPLES), at(row, sample / SAMPLES));
-                if inside(x, y) {
-                    covered += 1;
-                    white += u32::from(wave(x, y));
-                }
-            }
-            for channel in color {
-                let channel = u32::from(channel);
-                let mixed = (channel * (covered - white) + 255 * white) / covered.max(1);
-                pixels.push(mixed as u8);
-            }
-            pixels.push((covered * 255 / (SAMPLES * SAMPLES)) as u8);
-        }
-    }
-    pixels
 }

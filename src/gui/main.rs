@@ -3,7 +3,6 @@
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
 mod behavior;
-mod icon;
 mod login;
 mod tray;
 
@@ -689,11 +688,8 @@ fn main() -> eframe::Result {
     } else {
         (None, None)
     };
-    let icon = egui::IconData {
-        rgba: icon::picture(128, icon::GREEN),
-        width: 128,
-        height: 128,
-    };
+    let icon = eframe::icon_data::from_png_bytes(include_bytes!("../../assets/icon.png"))
+        .expect("Das eingebaute Symbol ist lesbar");
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_app_id("audio-keepawake")

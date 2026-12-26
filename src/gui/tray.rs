@@ -7,10 +7,6 @@ use audio_keepawake::control::State;
 use tray_icon::menu::{Menu, MenuEvent, MenuItem, PredefinedMenuItem};
 use tray_icon::{Icon, MouseButton, MouseButtonState, TrayIcon, TrayIconBuilder, TrayIconEvent};
 
-use crate::icon::{GREEN, picture};
-
-const ICON_SIZE: u32 = 64;
-
 type Receiver = Box<dyn Fn(Command) + Send>;
 
 /// Wer die Befehle gerade bekommt. Die Tray-Bibliothek lässt sich nur einmal darauf einrichten.
@@ -141,17 +137,35 @@ fn menu(state: &State) -> Result<Menu> {
 }
 
 fn icon(state: &State) -> Result<Icon> {
-    Ok(Icon::from_rgba(
-        picture(ICON_SIZE, color(state)),
-        ICON_SIZE,
-        ICON_SIZE,
-    )?)
+    let png: &[u8] = match state {
+        State::Off => include_bytes!("../../assets/tray-off.png"),
+        State::Active(_) => include_bytes!("../../assets/tray-on.png"),
+        State::Waiting(_) => include_bytes!("../../assets/tray-waiting.png"),
+    };
+    let image = eframe::icon_data::from_png_bytes(png)?;
+    Ok(Icon::from_rgba(image.rgba, image.width, image.height)?)
 }
 
 pub fn color(state: &State) -> [u8; 3] {
     match state {
         State::Off => [128, 128, 128],
-        State::Active(_) => GREEN,
+        State::Active(_) => [46, 160, 67],
         State::Waiting(_) => [217, 119, 6],
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn loads_all_icons() {
+        for state in [
+            State::Off,
+            State::Active(String::new()),
+            State::Waiting(String::new()),
+        ] {
+            icon(&state).unwrap();
+        }
     }
 }
